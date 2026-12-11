@@ -7,6 +7,7 @@ CONF=/etc/labshield.conf
 [ -r "$CONF" ] || { echo "Missing $CONF (copy labshield.conf.example)"; exit 1; }
 read -r _u _m < <(stat -c '%u %a' "$CONF")
 { [ "$_u" = 0 ] && (( (8#$_m & 8#022) == 0 )); } || { echo "$CONF must be root-owned and not group/world-writable"; exit 1; }
+unset VPN_IFACE   # ignore any value inherited from the environment
 # shellcheck disable=SC1090
 . "$CONF"
 : "${VPN_IFACE:?set VPN_IFACE in $CONF}"
