@@ -33,15 +33,38 @@ load_conf() {
   for c in $LAN_ALLOW; do [[ "$c" =~ ^[0-9.]+(/[0-9]{1,2})?$ ]] || { echo "Bad LAN_ALLOW: $c"; exit 1; }; done
 }
 
+# Fail closed: if the config is unusable, make sure *something* blocks traffic.
+# A working table is left alone; with no table, install loopback-only.
+fail_closed() {
+  if nft list table inet "$TABLE" >/dev/null 2>&1; then
+    echo "Existing kill switch left in place."
+  else
+    nft -f - <<RULES
+add table inet $TABLE
+delete table inet $TABLE
+table inet $TABLE {
+  chain output {
+    type filter hook output priority -10; policy drop;
+    oifname "lo" accept
+  }
+}
+RULES
+    echo "No valid config: ALL external traffic is blocked (fail closed)."
+    echo "Fix $CONF and run: sudo lab-firewall on    (console recovery: sudo lab-firewall off)"
+  fi
+  exit 1
+}
+
 case "${1:-}" in
 on)
+  ( load_conf ) || fail_closed   # check in a subshell so errors are printed once
   load_conf
   EXTRA=""
   for c in $LAN_ALLOW; do EXTRA+="ip daddr $c accept"$'\n'; done
   [ -n "$ADMIN_SSH_GW" ] && EXTRA+="ip daddr $ADMIN_SSH_GW tcp sport 22 accept"$'\n'
   # One atomic transaction: replaces any old table with no unprotected gap,
   # and leaves the old table untouched if the new rules are rejected.
-  nft -f - <<RULES
+  nft -f - <<RULES || fail_closed
 add table inet $TABLE
 delete table inet $TABLE
 table inet $TABLE {
