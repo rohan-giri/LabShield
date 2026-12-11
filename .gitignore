@@ -1,0 +1,10 @@
+# Never commit VPN configs, keys or local settings
+labshield.conf
+*.conf
+!labshield.conf.example
+*.key
+*.pem
+wg*.conf
+*.ovpn
+*.orig
+dump*.txt

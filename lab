@@ -1,0 +1,58 @@
+#!/bin/bash
+# LabShield: bring the WireGuard VPN up/down behind the kill switch.
+# Config: /etc/labshield.conf (VPN_IFACE must match /etc/wireguard/<VPN_IFACE>.conf)
+set -euo pipefail
+
+CONF=/etc/labshield.conf
+[ -r "$CONF" ] || { echo "Missing $CONF (copy labshield.conf.example)"; exit 1; }
+read -r _u _m < <(stat -c '%u %a' "$CONF")
+{ [ "$_u" = 0 ] && (( (8#$_m & 8#022) == 0 )); } || { echo "$CONF must be root-owned and not group/world-writable"; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+: "${VPN_IFACE:?set VPN_IFACE in $CONF}"
+[[ "$VPN_IFACE" =~ ^[A-Za-z0-9_-]{1,15}$ ]] || { echo "Bad VPN_IFACE"; exit 1; }
+
+case "${1:-}" in
+  on)
+    if ip link show "$VPN_IFACE" >/dev/null 2>&1; then
+      echo "VPN already running"
+      exit 0
+    fi
+
+    sudo /usr/local/sbin/lab-firewall on
+
+    if ! sudo wg-quick up "$VPN_IFACE"; then
+      echo "VPN connection failed. Kill switch remains ON."
+      exit 1
+    fi
+
+    echo "VPN connected ($VPN_IFACE)"
+    ;;
+
+  off)
+    if ip link show "$VPN_IFACE" >/dev/null 2>&1; then
+      sudo wg-quick down "$VPN_IFACE"
+    fi
+
+    sudo /usr/local/sbin/lab-firewall off
+    echo "Normal internet restored"
+    ;;
+
+  status)
+    sudo /usr/local/sbin/lab-firewall status
+
+    if ip link show "$VPN_IFACE" >/dev/null 2>&1; then
+      sudo wg show "$VPN_IFACE"
+      echo
+      curl -4 --max-time 10 https://api.ipify.org || true
+      echo
+    else
+      echo "VPN: OFF"
+    fi
+    ;;
+
+  *)
+    echo "Usage: lab on | off | status"
+    exit 1
+    ;;
+esac

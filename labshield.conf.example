@@ -1,0 +1,10 @@
+# Copy to /etc/labshield.conf (chmod 644 is fine: no secrets here).
+# Your WireGuard config with the private key stays in /etc/wireguard/<VPN_IFACE>.conf (root, 600).
+
+VPN_IFACE=wg0                  # must match /etc/wireguard/<VPN_IFACE>.conf
+ENDPOINT_IP=203.0.113.10       # VPN server IPv4 (the Endpoint= in your WireGuard config)
+ENDPOINT_PORT=51820            # VPN server UDP port
+
+# Optional exceptions (leave empty to disable):
+LAN_ALLOW=""                   # space-separated CIDRs allowed outbound, e.g. "192.168.56.0/24"
+ADMIN_SSH_GW=""                # allow replies to local SSH, e.g. "10.0.2.2" (VirtualBox NAT gateway)

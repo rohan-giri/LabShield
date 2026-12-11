@@ -1,0 +1,64 @@
+#!/bin/bash
+# LabShield kill switch: drop all outbound traffic except loopback, the VPN
+# interface, and the VPN endpoint. Config: /etc/labshield.conf
+set -euo pipefail
+
+CONF=/etc/labshield.conf   # fixed path: it is sourced as root, so no env override
+[ -r "$CONF" ] || { echo "Missing $CONF (copy labshield.conf.example)"; exit 1; }
+read -r _u _m < <(stat -c '%u %a' "$CONF")
+{ [ "$_u" = 0 ] && (( (8#$_m & 8#022) == 0 )); } || { echo "$CONF must be root-owned and not group/world-writable"; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+
+TABLE="lab_killswitch"
+: "${VPN_IFACE:?set VPN_IFACE in $CONF}"
+: "${ENDPOINT_IP:?set ENDPOINT_IP in $CONF}"
+: "${ENDPOINT_PORT:?set ENDPOINT_PORT in $CONF}"
+LAN_ALLOW="${LAN_ALLOW:-}"         # optional: space-separated CIDRs allowed out
+ADMIN_SSH_GW="${ADMIN_SSH_GW:-}"   # optional: IP allowed for replies to local SSH (e.g. VirtualBox NAT 10.0.2.2)
+
+# Values go into nft rules, so reject anything that is not a plain name/IP/CIDR.
+[[ "$VPN_IFACE" =~ ^[A-Za-z0-9_-]{1,15}$ ]] || { echo "Bad VPN_IFACE"; exit 1; }
+[[ "$ENDPOINT_IP" =~ ^[0-9.]+$ ]] || { echo "Bad ENDPOINT_IP (IPv4 only)"; exit 1; }
+[[ "$ENDPOINT_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "Bad ENDPOINT_PORT"; exit 1; }
+[[ -z "$ADMIN_SSH_GW" || "$ADMIN_SSH_GW" =~ ^[0-9.]+$ ]] || { echo "Bad ADMIN_SSH_GW"; exit 1; }
+for c in $LAN_ALLOW; do [[ "$c" =~ ^[0-9.]+(/[0-9]{1,2})?$ ]] || { echo "Bad LAN_ALLOW: $c"; exit 1; }; done
+
+case "${1:-}" in
+on)
+  EXTRA=""
+  for c in $LAN_ALLOW; do EXTRA+="ip daddr $c accept"$'\n'; done
+  [ -n "$ADMIN_SSH_GW" ] && EXTRA+="ip daddr $ADMIN_SSH_GW tcp sport 22 accept"$'\n'
+  # One atomic transaction: replaces any old table with no unprotected gap,
+  # and leaves the old table untouched if the new rules are rejected.
+  nft -f - <<RULES
+add table inet $TABLE
+delete table inet $TABLE
+table inet $TABLE {
+  chain output {
+    type filter hook output priority -10; policy drop;
+    oifname "lo" accept
+    oifname "$VPN_IFACE" accept
+    ip daddr $ENDPOINT_IP udp dport $ENDPOINT_PORT accept
+    $EXTRA
+  }
+}
+RULES
+  echo "Kill switch enabled"
+  ;;
+off)
+  nft delete table inet "$TABLE" 2>/dev/null || true
+  echo "Kill switch disabled"
+  ;;
+status)
+  if nft list table inet "$TABLE" >/dev/null 2>&1; then
+    echo "Kill switch: ON"
+  else
+    echo "Kill switch: OFF"
+  fi
+  ;;
+*)
+  echo "Usage: lab-firewall on | off | status"
+  exit 1
+  ;;
+esac

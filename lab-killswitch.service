@@ -1,0 +1,13 @@
+[Unit]
+Description=LabShield VPN Kill Switch
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lab-firewall on
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
