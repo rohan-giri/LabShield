@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0-alpha] - Unreleased
+## [0.1.0-alpha] - 2026-12-11
 First alpha. Based on my working Kali lab scripts, made configurable.
 
 ### Added
